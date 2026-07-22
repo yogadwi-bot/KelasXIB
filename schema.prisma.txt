@@ -1,0 +1,480 @@
+// ============================================================
+// SCHEMA PRISMA — LMS / PLATFORM KELAS ONLINE
+// Database: Neon Serverless PostgreSQL
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")      // Neon pooled connection
+  directUrl = env("DIRECT_URL")        // Neon direct connection (untuk migrate)
+}
+
+// ------------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+}
+
+enum ClassRoleName {
+  WALI_KELAS
+  KETUA
+  WAKIL
+  SEKRETARIS
+  BENDAHARA
+  SEKSI_KEBERSIHAN
+  SEKSI_KEROHANIAN
+  SEKSI_OLAHRAGA
+  ANGGOTA
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentStatus {
+  PAID
+  UNPAID
+}
+
+enum SubmissionStatus {
+  NOT_SUBMITTED
+  SUBMITTED
+  LATE
+  GRADED
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  ESSAY
+}
+
+enum QuizAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+}
+
+// ------------------------------------------------------------
+// SITE SETTINGS & USERS
+// ------------------------------------------------------------
+
+model SiteSetting {
+  id          String   @id @default(cuid())
+  schoolName  String   @default("Nama Sekolah")
+  logoUrl     String?
+  faviconUrl  String?
+  primaryColor String  @default("#4F46E5")
+  welcomeText String?
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id])
+  updatedAt   DateTime @updatedAt
+}
+
+model User {
+  id          String   @id @default(cuid())
+  clerkId     String?  @unique
+  name        String
+  email       String   @unique
+  avatarUrl   String?
+  role        Role     @default(STUDENT)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  enrollments         Enrollment[]
+  taughtClasses       Class[]              @relation("ClassTeacher")
+  uploadedPhotos      GalleryPhoto[]
+  piketSchedules      PiketSchedule[]
+  classStructures     ClassStructure[]
+  createdTransactions CashTransaction[]
+  cashPayments        StudentCashPayment[]
+  submissions         Submission[]
+  quizAttempts        QuizAttempt[]
+  attendanceSessions  AttendanceSession[]
+  attendanceRecords   AttendanceRecord[]
+  announcements       Announcement[]
+  comments            Comment[]
+  siteSettingUpdates  SiteSetting[]
+
+  @@index([role])
+}
+
+// ------------------------------------------------------------
+// CLASS & ENROLLMENT
+// ------------------------------------------------------------
+
+model Class {
+  id          String   @id @default(cuid())
+  name        String
+  code        String   @unique          // Kode unik untuk join kelas
+  description String?
+  teacherId   String?
+  teacher     User?    @relation("ClassTeacher", fields: [teacherId], references: [id])
+  academicYear String?
+  createdAt   DateTime @default(now())
+
+  enrollments     Enrollment[]
+  albums          GalleryAlbum[]
+  schedules       ClassSchedule[]
+  piketSchedules  PiketSchedule[]
+  structures      ClassStructure[]
+  transactions    CashTransaction[]
+  cashPayments    StudentCashPayment[]
+  modules         Module[]
+  assignments     Assignment[]
+  quizzes         Quiz[]
+  attendanceSessions AttendanceSession[]
+  announcements   Announcement[]
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  userId    String
+  classId   String
+  joinedAt  DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, classId])
+  @@index([classId])
+}
+
+// ------------------------------------------------------------
+// GALLERY / DOKUMENTASI KELAS
+// ------------------------------------------------------------
+
+model GalleryAlbum {
+  id          String   @id @default(cuid())
+  classId     String
+  title       String
+  description String?
+  category    String?          // Praktek, Classmeeting, Ulang Tahun Wali Kelas, Wisata, dll
+  coverUrl    String?
+  createdAt   DateTime @default(now())
+
+  class       Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  photos      GalleryPhoto[]
+
+  @@index([classId])
+  @@index([category])
+}
+
+model GalleryPhoto {
+  id           String   @id @default(cuid())
+  albumId      String
+  photoUrl     String
+  caption      String?
+  width        Int?
+  height       Int?
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  album        GalleryAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+
+  @@index([albumId])
+}
+
+// ------------------------------------------------------------
+// JADWAL, PIKET & STRUKTUR KELAS
+// ------------------------------------------------------------
+
+model ClassSchedule {
+  id          String    @id @default(cuid())
+  classId     String
+  dayOfWeek   DayOfWeek
+  subjectName String
+  teacherName String
+  startTime   String    // format "HH:mm"
+  endTime     String
+  room        String?
+
+  class       Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([classId, dayOfWeek])
+}
+
+model PiketSchedule {
+  id        String    @id @default(cuid())
+  classId   String
+  dayOfWeek DayOfWeek
+  studentId String
+
+  class     Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student   User      @relation(fields: [studentId], references: [id])
+
+  @@index([classId, dayOfWeek])
+}
+
+model ClassStructure {
+  id       String        @id @default(cuid())
+  classId  String
+  roleName ClassRoleName
+  userId   String
+
+  class    Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user     User  @relation(fields: [userId], references: [id])
+
+  @@index([classId])
+}
+
+// ------------------------------------------------------------
+// KAS KELAS / TREASURY
+// ------------------------------------------------------------
+
+model CashTransaction {
+  id          String          @id @default(cuid())
+  classId     String
+  type        TransactionType
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  proofUrl    String?
+  createdById String
+  createdAt   DateTime        @default(now())
+
+  class       Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  createdBy   User  @relation(fields: [createdById], references: [id])
+
+  @@index([classId, createdAt])
+}
+
+model StudentCashPayment {
+  id         String        @id @default(cuid())
+  classId    String
+  studentId  String
+  weekNumber Int
+  amount     Decimal       @db.Decimal(12, 2)
+  status     PaymentStatus @default(UNPAID)
+  paidAt     DateTime?
+
+  class      Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student    User  @relation(fields: [studentId], references: [id])
+
+  @@unique([classId, studentId, weekNumber])
+  @@index([classId, status])
+}
+
+// ------------------------------------------------------------
+// MATERI / MODUL PEMBELAJARAN
+// ------------------------------------------------------------
+
+model Module {
+  id          String   @id @default(cuid())
+  classId     String
+  title       String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  class       Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+}
+
+model Lesson {
+  id         String   @id @default(cuid())
+  moduleId   String
+  title      String
+  content    String?  @db.Text
+  videoUrl   String?     // Embed YouTube
+  fileUrl    String?     // PDF
+  order      Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  module     Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+}
+
+// ------------------------------------------------------------
+// TUGAS / ASSIGNMENT
+// ------------------------------------------------------------
+
+model Assignment {
+  id          String   @id @default(cuid())
+  classId     String
+  title       String
+  description String?  @db.Text
+  dueDate     DateTime
+  maxScore    Int      @default(100)
+  maxFileSizeMb Int    @default(10)
+  createdAt   DateTime @default(now())
+
+  class       Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@index([classId, dueDate])
+}
+
+model Submission {
+  id           String            @id @default(cuid())
+  assignmentId String
+  studentId    String
+  fileUrl      String?
+  status       SubmissionStatus  @default(NOT_SUBMITTED)
+  score        Int?
+  feedback     String?           @db.Text
+  submittedAt  DateTime?
+  gradedAt     DateTime?
+
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student      User       @relation(fields: [studentId], references: [id])
+
+  @@unique([assignmentId, studentId])
+  @@index([status])
+}
+
+// ------------------------------------------------------------
+// KUIS / UJIAN (EXAMBRO)
+// ------------------------------------------------------------
+
+model Quiz {
+  id              String   @id @default(cuid())
+  classId         String
+  title           String
+  description     String?
+  durationMinutes Int
+  startTime       DateTime
+  endTime         DateTime
+  maxViolations   Int      @default(3)
+  shuffleQuestions Boolean @default(true)
+  isPublished     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  class           Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  questions       Question[]
+  attempts        QuizAttempt[]
+
+  @@index([classId])
+}
+
+model Question {
+  id       String       @id @default(cuid())
+  quizId   String
+  text     String       @db.Text
+  type     QuestionType
+  points   Int          @default(1)
+  order    Int          @default(0)
+
+  quiz     Quiz             @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options  QuestionOption[]
+
+  @@index([quizId])
+}
+
+model QuestionOption {
+  id         String  @id @default(cuid())
+  questionId String
+  text       String
+  isCorrect  Boolean @default(false)
+
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+model QuizAttempt {
+  id              String            @id @default(cuid())
+  quizId          String
+  studentId       String
+  score           Int?
+  violationCount  Int               @default(0)
+  status          QuizAttemptStatus @default(IN_PROGRESS)
+  startedAt       DateTime          @default(now())
+  completedAt     DateTime?
+
+  quiz            Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student         User @relation(fields: [studentId], references: [id])
+
+  @@unique([quizId, studentId])
+  @@index([status])
+}
+
+// ------------------------------------------------------------
+// ABSENSI / ATTENDANCE (QR DINAMIS)
+// ------------------------------------------------------------
+
+model AttendanceSession {
+  id            String   @id @default(cuid())
+  classId       String
+  teacherId     String
+  title         String
+  qrSecretToken String            // Di-refresh tiap 10-15 detik via API
+  isActive      Boolean  @default(true)
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  class         Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacher       User  @relation(fields: [teacherId], references: [id])
+  records       AttendanceRecord[]
+
+  @@index([classId, isActive])
+}
+
+model AttendanceRecord {
+  id         String           @id @default(cuid())
+  sessionId  String
+  studentId  String
+  status     AttendanceStatus @default(PRESENT)
+  scannedAt  DateTime         @default(now())
+
+  session    AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student    User              @relation(fields: [studentId], references: [id])
+
+  @@unique([sessionId, studentId])
+}
+
+// ------------------------------------------------------------
+// PENGUMUMAN / ANNOUNCEMENT & KOMENTAR
+// ------------------------------------------------------------
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  content   String   @db.Text
+  imageUrl  String?
+  classId   String?          // null jika isGlobal = true
+  isGlobal  Boolean  @default(false)
+  authorId  String
+  createdAt DateTime @default(now())
+
+  class     Class?    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id])
+  comments  Comment[]
+
+  @@index([classId])
+  @@index([isGlobal])
+}
+
+model Comment {
+  id             String   @id @default(cuid())
+  announcementId String
+  authorId       String
+  content        String   @db.Text
+  createdAt      DateTime @default(now())
+
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  author         User         @relation(fields: [authorId], references: [id])
+
+  @@index([announcementId])
+}
